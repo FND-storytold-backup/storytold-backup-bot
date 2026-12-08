@@ -1,0 +1,102 @@
+name: Mirror storytold Organization
+
+on:
+  schedule:
+    # 매주 월요일 오전 04:00 KST (일요일 19:00 UTC)
+    - cron: "0 19 * * 0"
+  workflow_dispatch:
+    inputs:
+      force_full_sync:
+        description: "변경 여부와 무관하게 전체 리포지토리 강제 재동기화"
+        required: false
+        type: boolean
+        default: false
+      only_repos:
+        description: "특정 리포지토리만 동기화 (쉼표 구분, 예: craft-launcher,artcraft)"
+        required: false
+        type: string
+        default: ""
+      skip_releases:
+        description: "소스코드만 백업하고 릴리즈(설치 파일) 건너뛰기"
+        required: false
+        type: boolean
+        default: false
+      max_batches:
+        description: "병렬 배치 수 (최초 전체 백업 시 6~8 권장)"
+        required: false
+        type: string
+        default: "6"
+
+concurrency:
+  group: mirror-storytold
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    name: Discover changed repos
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      has_work: ${{ steps.discover.outputs.has_work }}
+      total_repos: ${{ steps.discover.outputs.total_repos }}
+      sync_count: ${{ steps.discover.outputs.sync_count }}
+      matrix: ${{ steps.discover.outputs.matrix }}
+    steps:
+      - name: Checkout backup bot
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Discover repositories to sync
+        id: discover
+        env:
+          SOURCE_ORG: storytold
+          TARGET_ORG: ${{ secrets.TARGET_ORG }}
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+          FORCE_FULL_SYNC: ${{ inputs.force_full_sync || 'false' }}
+          ONLY_REPOS: ${{ inputs.only_repos || '' }}
+          SKIP_RELEASES: ${{ inputs.skip_releases || 'false' }}
+          MAX_BATCHES: ${{ inputs.max_batches || '6' }}
+        run: python scripts/discover.py
+
+      - name: Write discovery summary
+        run: |
+          echo "### Storytold Backup Discovery" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Total source repos: **${{ steps.discover.outputs.total_repos }}**" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Repos to sync this run: **${{ steps.discover.outputs.sync_count }}**" >> "$GITHUB_STEP_SUMMARY"
+
+  sync:
+    name: Sync batch ${{ matrix.batch_id }}
+    needs: discover
+    if: needs.discover.outputs.has_work == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.discover.outputs.matrix) }}
+    steps:
+      - name: Checkout backup bot
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Mirror Git repositories & latest releases
+        env:
+          SOURCE_ORG: storytold
+          TARGET_ORG: ${{ secrets.TARGET_ORG }}
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+          SKIP_RELEASES: ${{ inputs.skip_releases || 'false' }}
+          BATCH_REPOS_JSON: ${{ toJson(matrix.repos) }}
+        run: python scripts/sync_batch.py
