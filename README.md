@@ -58,4 +58,4 @@ ArtCraft(`storytold`) GitHub 조직의 **전체 리포지토리(소스코드 + �
 1. 봇 리포지토리의 **Actions** 탭 → 좌측 **Mirror storytold Organization** → **Run workflow** 클릭
 2. **권장 테스트**: 먼저 `only_repos`에 `craft-launcher`만 입력하고 실행해 Private 리포지토리와 최신 릴리즈 파일 49개가 잘 복제되는지 확인합니다.
 3. 확인이 끝나면 `only_repos`를 비우고 **Run workflow**를 실행하면 93개 전체 리포지토리가 6개 배치로 병렬 백업됩니다.
-4. 이후에는 **매주 월요일 오전 4시(KST)**마다 변경된 리포지토리만 자동으로 증분 백업됩니다. (주기 변경은 `.github/workflows/mirror-storytold.yml`의 `cron` 수정)
+4. 이후에는 **약 10일 간격(매월 2일·12일·22일 오전 4시 KST)**마다 변경된 리포지토리만 자동으로 증분 백업됩니다. (주기 변경은 `.github/workflows/mirror-storytold.yml`의 `cron` 수정)

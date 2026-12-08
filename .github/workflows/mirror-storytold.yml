@@ -2,8 +2,8 @@ name: Mirror storytold Organization
 
 on:
   schedule:
-    # 매주 월요일 오전 04:00 KST (일요일 19:00 UTC)
-    - cron: "0 19 * * 0"
+    # 약 10일 간격 — 매월 2일, 12일, 22일 오전 04:00 KST (1일, 11일, 21일 19:00 UTC)
+    - cron: "0 19 1,11,21 * *"
   workflow_dispatch:
     inputs:
       force_full_sync:
