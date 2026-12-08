@@ -126,18 +126,30 @@ def mirror_git(
         print(
             f"  Pushing branches & tags ({commit_count} commits) to {target_org}/{repo_name}..."
         )
-        run_git(
-            [
-                "push",
-                "--prune",
-                "--force",
-                tgt_url,
-                "+refs/heads/*:refs/heads/*",
-                "+refs/tags/*:refs/tags/*",
-            ],
-            cwd=bare_dir,
-            secret_to_mask=token,
-        )
+        try:
+            run_git(
+                [
+                    "push",
+                    "--prune",
+                    "--force",
+                    tgt_url,
+                    "+refs/heads/*:refs/heads/*",
+                    "+refs/tags/*:refs/tags/*",
+                ],
+                cwd=bare_dir,
+                secret_to_mask=token,
+            )
+        except RuntimeError as exc:
+            print(
+                f"  [WARN] Bulk push failed for {repo_name}; retrying in chunked mode..."
+            )
+            _chunked_git_push(
+                bare_dir=bare_dir,
+                tgt_url=tgt_url,
+                default_branch=default_branch,
+                token=token,
+                original_err=exc,
+            )
 
     if default_branch:
         patch_resp = session.patch(
@@ -147,6 +159,57 @@ def mirror_git(
         )
         if patch_resp.status_code not in (200, 422):
             patch_resp.raise_for_status()
+
+
+def _chunked_git_push(
+    bare_dir: str,
+    tgt_url: str,
+    default_branch: str | None,
+    token: str,
+    original_err: Exception,
+) -> None:
+    """Push default branch first, then remaining branches and tags in small chunks
+    to avoid GitHub's 'Internal Server Error' on repos with many refs or large packs."""
+    refs_proc = run_git(
+        ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/tags"],
+        cwd=bare_dir,
+    )
+    all_refs = [
+        r.strip()
+        for r in refs_proc.stdout.splitlines()
+        if r.strip() and r.strip() != "refs/heads/HEAD"
+    ]
+    if not all_refs:
+        raise original_err
+
+    heads = [r for r in all_refs if r.startswith("refs/heads/")]
+    tags = [r for r in all_refs if r.startswith("refs/tags/")]
+
+    # Push default branch first so the bulk of Git objects lands in a single ref
+    if default_branch:
+        default_ref = f"refs/heads/{default_branch}"
+        if default_ref in heads:
+            print(f"  [chunked] Pushing default branch {default_branch} first...")
+            run_git(
+                ["push", "--force", tgt_url, f"+{default_ref}:{default_ref}"],
+                cwd=bare_dir,
+                secret_to_mask=token,
+            )
+            heads = [r for r in heads if r != default_ref]
+
+    chunk_size = 30
+    for label, ref_list in [("branches", heads), ("tags", tags)]:
+        for i in range(0, len(ref_list), chunk_size):
+            chunk = ref_list[i : i + chunk_size]
+            refspecs = [f"+{r}:{r}" for r in chunk]
+            print(
+                f"  [chunked] Pushing {label} {i + 1}-{i + len(chunk)}/{len(ref_list)}..."
+            )
+            run_git(
+                ["push", "--force", tgt_url, *refspecs],
+                cwd=bare_dir,
+                secret_to_mask=token,
+            )
 
 
 def mirror_latest_release(
